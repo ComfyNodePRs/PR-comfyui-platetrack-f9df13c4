@@ -25,7 +25,7 @@ tracker directly into ComfyUI.
 | **Mask Propagate (Cutie)** | Deep video-object-segmentation propagation via Cutie (optional dependency). |
 | **Face Track** | Detect a face (YuNet, in core OpenCV) and output a similarity `TRACK_DATA` + a per-frame face mask. |
 | **Track to Transform** | Per-frame x/y/rotation/scale lists to drive other nodes. |
-| **Export / Import Track** | Canonical `.platetrack.json` on disk. |
+| **Export / Import Track** | Canonical `.platetrack.json`, plus Nuke CornerPin2D `.nk` and After Effects Corner Pin keyframe text. |
 
 ## The killer workflow: stabilized cleanup
 
@@ -39,6 +39,11 @@ it, then destabilize: the result is composited back into the moving shot. The
 round-trip is exact by construction (both directions use the same stored matrix).
 
 ## Install
+
+Via [ComfyUI-Manager](https://github.com/ltdrdata/ComfyUI-Manager) / the registry:
+search for **PlateTrack**, or `comfy node registry-install comfyui-platetrack`.
+
+Manually:
 
 ```bash
 cd ComfyUI/custom_nodes
@@ -112,14 +117,35 @@ pip install git+https://github.com/hkchengrex/Cutie.git
 - **mediapipe** is an alternate *Face Track* backend. Its wheels don't yet cover
   Python 3.14, which is why YuNet is the default.
 
+## Taking tracks to Nuke / After Effects
+
+Tracked in ComfyUI, finishing in a compositor? **Export Track** writes both:
+
+- **`nuke_cornerpin`** — a complete, animated `CornerPin2D` node as `.nk` text.
+  Open the file (or the node's `snippet` output), copy, and paste straight into
+  the Nuke DAG. `start_frame` sets where the curves begin (Nuke scripts are
+  usually 1-based). The Y-flip to Nuke's Y-up coordinates is already applied,
+  and `from1-4` are set to the reference-frame corners, so the pin is an exact
+  match-move of the tracked quad. Works in Nuke Non-Commercial.
+- **`ae_cornerpin`** — Adobe "8.0 Keyframe Data" text for the **Corner Pin**
+  effect. Apply Corner Pin to your insert layer, copy the exported text to the
+  clipboard, select the layer, and Paste. Keyframes are 0-based and per-frame;
+  `fps` only fills the header, so match it to your comp's frame rate.
+
+Both formats bake one key per frame from the same `H_to_ref` chain the apply
+nodes use — what you pin in the editor is exactly what lands in the compositor.
+
 ## Correcting a track — the editor widget
 
 Planar Track carries an editor right on the node. After you Queue once:
 
 1. **Scrub** the tracked result on the timeline (drag the playhead, use ◀ ▶, or
-   wheel over the strip). The heat-strip is per-frame confidence — green ≥ 0.6,
-   yellow ≥ 0.3, red below — so drift is one glance away. The blue tick is the
-   reference frame; diamonds are your keyframes.
+   wheel over the strip). The confidence graph plots per-frame confidence with a
+   dashed 0.6 guide, and the heat-strip below it colors the same data — green
+   ≥ 0.6, yellow ≥ 0.3, red below — so drift is one glance away. The blue tick
+   is the reference frame; diamonds are your keyframes. **⚠ Worst** jumps to the
+   lowest-confidence frame; click it again to tour the next-worst (already
+   pinned frames are skipped).
 2. **Pin** a bad frame by dragging any of the four corner handles to where they
    belong. That writes a keyframe (white quad) and dirties the node.
 3. **Re-queue.** The tracker re-runs honoring the pin exactly and blending the
