@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -100,6 +101,25 @@ def build_prompt(video_name: str) -> dict:
         },
         "10": {"class_type": "MaskToImage", "inputs": {"mask": ["9", 0]}},
         "11": {"class_type": "SaveImage", "inputs": {"images": ["10", 0], "filename_prefix": "platetrack_grid_mask"}},
+        # M4: compositor exports out of the same track.
+        "12": {
+            "class_type": "PlateTrackExport",
+            "inputs": {
+                "track_data": ["3", 0],
+                "format": "nuke_cornerpin",
+                "filename_prefix": "platetrack_test",
+                "start_frame": 1,
+            },
+        },
+        "13": {
+            "class_type": "PlateTrackExport",
+            "inputs": {
+                "track_data": ["3", 0],
+                "format": "ae_cornerpin",
+                "filename_prefix": "platetrack_test",
+                "fps": 24.0,
+            },
+        },
     }
 
 
@@ -180,6 +200,19 @@ def main():
 
         track_json = sorted(out_dir.glob("platetrack_test*.platetrack.json"))
         assert track_json, "track JSON export missing"
+
+        # M4 exporters: the .nk must be a complete CornerPin2D with one key
+        # per frame on each curve; the AE text must carry all four pin blocks.
+        nk = (out_dir / "platetrack_test_cornerpin.nk").read_text()
+        assert nk.startswith("CornerPin2D {"), "nk export is not a CornerPin2D node"
+        curves = re.findall(r"\{curve x1 ([^}]+)\}", nk)
+        assert len(curves) == 8, f"expected 8 animated curves (x+y per pin), got {len(curves)}"
+        assert all(len(c.split()) == N_FRAMES for c in curves), "nk curve key count != frame count"
+        ae = (out_dir / "platetrack_test_ae_keyframes.txt").read_text()
+        assert ae.startswith("Adobe After Effects 8.0 Keyframe Data")
+        assert ae.count("Effects\tCorner Pin #1\t") == 4, "AE export missing pin blocks"
+        assert ae.rstrip().endswith("End of Keyframe Data")
+        print("Nuke/AE exports OK: 8 curves x %d keys, 4 AE pin blocks" % N_FRAMES)
 
         grid_masks = sorted(out_dir.glob("platetrack_grid_mask_*.png"))[-N_FRAMES:]
         assert len(grid_masks) == N_FRAMES, f"expected {N_FRAMES} grid masks, got {len(grid_masks)}"
