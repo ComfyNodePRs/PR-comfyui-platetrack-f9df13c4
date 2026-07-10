@@ -32,6 +32,14 @@ if __package__:
     from .nodes.nodes_export import PlateTrackExport, PlateTrackImport
     from .nodes.nodes_track import PlateTrackPlanar, PlateTrackPoints
 
+    # Register the editor's scrub route on ComfyUI's aiohttp app. Guarded so a
+    # missing PromptServer (unusual embeddings) degrades to nodes-without-widget
+    # rather than failing the whole pack import.
+    try:
+        from .server import routes  # noqa: F401
+    except Exception as e:  # pragma: no cover - depends on host server
+        print(f"[comfyui-platetrack] editor route not registered: {e}")
+
     NODE_CLASS_MAPPINGS.update(
         {
             "PlateTrackPlanar": PlateTrackPlanar,

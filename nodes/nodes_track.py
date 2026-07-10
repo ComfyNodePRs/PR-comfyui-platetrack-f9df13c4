@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import time
 
 import numpy as np
 
 from ..platetrack.masks import propagate_mask_planar
 from ..platetrack.tracker import track_planar, track_points
 from ..platetrack.types import MOTION_MODELS
+from ..server.frame_cache import FRAME_CACHE
 from .convert import (
     draw_preview,
+    encode_preview_jpegs,
     masks_to_tensor,
     pick_downscale,
     rescale_track_to_plate,
@@ -40,6 +43,36 @@ def _parse_track_ui(track_ui: str):
     reference_frame = ui.get("reference_frame")
     keyframes = {int(k): np.asarray(v, dtype=np.float64) for k, v in ui.get("keyframes", {}).items()}
     return roi, reference_frame, keyframes
+
+
+def _track_summary(track, preview_size, token) -> dict:
+    """Compact per-frame state sent down to the editor widget via `ui`.
+
+    Corners are in plate pixels (what the widget writes back as pins); the
+    widget fits them to whatever frame image it gets from the scrub route.
+    """
+    corners = [np.round(track.corners_at(i), 1).tolist() for i in range(track.frame_count)]
+    return {
+        "frame_count": track.frame_count,
+        "plate_size": list(track.plate_size),
+        "preview_size": list(preview_size),
+        "reference_frame": track.reference_frame,
+        "model": track.model,
+        "corners": corners,
+        "confidence": [round(float(c), 3) for c in track.confidence],
+        "keyframes": sorted(int(k) for k in track.keyframes),
+        "token": token,
+    }
+
+
+def _emit(track, results, images, unique_id):
+    """Cache scrub frames + attach the widget summary, when a node id is known."""
+    if unique_id is None:
+        return results
+    jpegs, preview_size = encode_preview_jpegs(images)
+    FRAME_CACHE.put(unique_id, jpegs)
+    summary = _track_summary(track, preview_size, token=str(time.time_ns()))
+    return {"ui": {"platetrack": [json.dumps(summary)]}, "result": results}
 
 
 class PlateTrackPlanar:
@@ -121,7 +154,7 @@ class PlateTrackPlanar:
         cv2.fillPoly(roi_mask_ref, [roi.astype(np.int32)], 1.0)
         roi_masks = masks_to_tensor(propagate_mask_planar(roi_mask_ref, track))
 
-        return (track, preview, roi_masks)
+        return _emit(track, (track, preview, roi_masks), images, unique_id)
 
 
 class PlateTrackPoints:
@@ -155,4 +188,6 @@ class PlateTrackPoints:
             track.meta["positions"] = (np.asarray(track.meta["positions"]) * d).tolist()
             track.meta["points_ref"] = (np.asarray(track.meta["points_ref"]) * d).tolist()
 
+        # No editor widget on the points node (yet), so skip the scrub-frame
+        # cache and just return the preview.
         return (track, draw_preview(images, track))

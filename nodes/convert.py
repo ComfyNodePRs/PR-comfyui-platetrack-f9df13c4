@@ -64,6 +64,30 @@ def rescale_track_to_plate(track, d: int, plate_size: tuple[int, int]):
     return track
 
 
+def encode_preview_jpegs(
+    images: torch.Tensor, max_width: int = 640, quality: int = 82
+) -> tuple[list[bytes], tuple[int, int]]:
+    """Clean (un-annotated) <=max_width JPEGs for the scrub cache.
+
+    Returns (list of JPEG bytes, (pw, ph)). No overlay is drawn — the editor
+    widget renders its own draggable quad on top of these.
+    """
+    b, h, w, _ = images.shape
+    s = min(1.0, max_width / w)
+    pw, ph = max(1, int(round(w * s))), max(1, int(round(h * s)))
+    params = [cv2.IMWRITE_JPEG_QUALITY, int(quality)]
+
+    out = []
+    for i in range(b):
+        f = (images[i].cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        if s < 1.0:
+            f = cv2.resize(f, (pw, ph), interpolation=cv2.INTER_AREA)
+        bgr = cv2.cvtColor(f, cv2.COLOR_RGB2BGR)
+        ok, buf = cv2.imencode(".jpg", bgr, params)
+        out.append(buf.tobytes() if ok else b"")
+    return out, (pw, ph)
+
+
 def draw_preview(images: torch.Tensor, track, max_width: int = 640) -> torch.Tensor:
     """Annotated overlay: ROI quad colored by confidence + confidence bar."""
     b, h, w, _ = images.shape
