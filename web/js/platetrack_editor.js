@@ -16,6 +16,7 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 
 const TIMELINE_H = 30; // px, bottom heat-strip
+const GRAPH_H = 24; // px, confidence line-plot lane above the heat-strip
 const HANDLE_R = 7; // px, corner grab radius
 const IMG_CACHE_MAX = 60; // client-side scrub frames
 
@@ -95,8 +96,13 @@ class PlateTrackEditor {
     this.btnPin = mkBtn("⬥ Delete pin", "Remove the keyframe at this frame", () =>
       this.deletePin()
     );
+    this.btnWorst = mkBtn(
+      "⚠ Worst",
+      "Jump to the lowest-confidence frame; click again for the next worst",
+      () => this.jumpToWorst()
+    );
 
-    bar.append(this.btnPrev, this.btnNext, this.lbl, this.btnPin);
+    bar.append(this.btnPrev, this.btnNext, this.lbl, this.btnWorst, this.btnPin);
 
     this.canvas = document.createElement("canvas");
     this.canvas.style.cssText =
@@ -111,7 +117,7 @@ class PlateTrackEditor {
       serialize: false,
       hideOnZoom: false,
     });
-    widget.computeSize = (w) => [w, 300];
+    widget.computeSize = (w) => [w, 300 + GRAPH_H];
     this.widget = widget;
 
     this._wireEvents();
@@ -198,6 +204,7 @@ class PlateTrackEditor {
     const kept = new Set((this.state.keyframes || []).map(Number));
     for (const k of Object.keys(this.pins)) if (!kept.has(+k)) delete this.pins[+k];
     this.cur = Math.min(this.cur, this.state.frame_count - 1);
+    this._worstCycle = 0; // fresh track result -> restart the worst-frame tour
     this.loadFrame(this.cur);
     this.requestDraw();
   }
@@ -301,6 +308,21 @@ class PlateTrackEditor {
     }
   }
 
+  jumpToWorst() {
+    // Triage tour: frames sorted by ascending confidence, skipping frames the
+    // user has already pinned; each click advances to the next-worst.
+    const conf = this.state?.confidence;
+    if (!conf?.length) return;
+    const order = conf
+      .map((c, f) => [c, f])
+      .filter(([, f]) => this.pins[f] === undefined)
+      .sort((a, b) => a[0] - b[0]);
+    if (!order.length) return;
+    const [, frame] = order[(this._worstCycle || 0) % order.length];
+    this._worstCycle = (this._worstCycle || 0) + 1;
+    this.step(frame - this.cur);
+  }
+
   // ---- geometry ----------------------------------------------------------
 
   _pos(e) {
@@ -323,7 +345,7 @@ class PlateTrackEditor {
   _geom() {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    const viewH = h - TIMELINE_H;
+    const viewH = h - TIMELINE_H - GRAPH_H;
     let k = 1,
       ox = 0,
       oy = 0;
@@ -363,7 +385,7 @@ class PlateTrackEditor {
       ctx.fillStyle = "#888";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Queue the tracker to scrub and pin", cw / 2, (ch - TIMELINE_H) / 2);
+      ctx.fillText("Queue the tracker to scrub and pin", cw / 2, (ch - TIMELINE_H - GRAPH_H) / 2);
       return;
     }
 
@@ -421,10 +443,13 @@ class PlateTrackEditor {
     const barW = Math.max(1, trackW / n);
 
     ctx.fillStyle = "#111";
-    ctx.fillRect(0, y0, g.w, TIMELINE_H);
+    ctx.fillRect(0, y0, g.w, GRAPH_H + TIMELINE_H);
+
+    this._drawConfGraph(ctx, g, y0, trackW, n);
+    const stripTop = y0 + GRAPH_H;
 
     // confidence heat-strip
-    const stripY = y0 + 12;
+    const stripY = stripTop + 12;
     const stripH = TIMELINE_H - 16;
     for (let f = 0; f < n; f++) {
       ctx.fillStyle = confColor(this.state.confidence?.[f] ?? 1);
@@ -445,21 +470,49 @@ class PlateTrackEditor {
     for (const k of Object.keys(this.pins)) {
       const x = g.pad + (+k / (n - 1 || 1)) * trackW;
       ctx.beginPath();
-      ctx.moveTo(x, y0 + 2);
-      ctx.lineTo(x + 4, y0 + 6);
-      ctx.lineTo(x, y0 + 10);
-      ctx.lineTo(x - 4, y0 + 6);
+      ctx.moveTo(x, stripTop + 2);
+      ctx.lineTo(x + 4, stripTop + 6);
+      ctx.lineTo(x, stripTop + 10);
+      ctx.lineTo(x - 4, stripTop + 6);
       ctx.closePath();
       ctx.fill();
     }
 
-    // playhead
+    // playhead across graph lane + strip
     const px = g.pad + (this.cur / (n - 1 || 1)) * trackW;
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(px, y0);
-    ctx.lineTo(px, y0 + TIMELINE_H);
+    ctx.lineTo(px, y0 + GRAPH_H + TIMELINE_H);
+    ctx.stroke();
+  }
+
+  _drawConfGraph(ctx, g, y0, trackW, n) {
+    // Line plot of per-frame confidence (0..1), same x-mapping as the strip.
+    const conf = this.state.confidence;
+    if (!conf?.length) return;
+    const top = y0 + 3;
+    const height = GRAPH_H - 6;
+    const yOf = (c) => top + (1 - Math.max(0, Math.min(1, c))) * height;
+    const xOf = (f) => g.pad + (f / (n - 1 || 1)) * trackW;
+
+    // 0.6 threshold guide (matches the heat-strip's green/yellow cut)
+    ctx.strokeStyle = "rgba(255,255,255,0.15)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(g.pad, yOf(0.6));
+    ctx.lineTo(g.pad + trackW, yOf(0.6));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = "#8ac";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let f = 0; f < n; f++) {
+      f ? ctx.lineTo(xOf(f), yOf(conf[f] ?? 1)) : ctx.moveTo(xOf(f), yOf(conf[f] ?? 1));
+    }
     ctx.stroke();
   }
 
