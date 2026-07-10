@@ -54,22 +54,33 @@ install — do **not** install both `opencv-python` and `opencv-python-headless`
   that plain frame-to-frame chaining accumulates.
 - Per-frame confidence output; the preview quad turns yellow below 0.6 and red
   below 0.3 so drift is findable at a glance.
-- Keyframe pins (via the `track_ui` JSON, editor widget coming): pinned corners are
-  honored exactly, blended in smoothly, and corrections persist forward like a
-  Mocha manual keyframe.
+- Keyframe pins: pinned corners are honored exactly, blended in smoothly, and
+  corrections persist forward like a Mocha manual keyframe.
 
 Verified against synthetic ground truth: <0.5 px corner RMS on clean plates,
 <1 px closure over a 240-frame loop, >40 dB stabilize round-trip PSNR.
 
-## Correcting a track (until the editor widget lands)
+## Correcting a track — the editor widget
 
-Set the `track_ui` field on Planar Track to pin corners at a frame, then re-queue:
+Planar Track carries an editor right on the node. After you Queue once:
+
+1. **Scrub** the tracked result on the timeline (drag the playhead, use ◀ ▶, or
+   wheel over the strip). The heat-strip is per-frame confidence — green ≥ 0.6,
+   yellow ≥ 0.3, red below — so drift is one glance away. The blue tick is the
+   reference frame; diamonds are your keyframes.
+2. **Pin** a bad frame by dragging any of the four corner handles to where they
+   belong. That writes a keyframe (white quad) and dirties the node.
+3. **Re-queue.** The tracker re-runs honoring the pin exactly and blending the
+   correction into the surrounding frames, and the fix persists forward. That's
+   the whole loop — **re-track = re-queue.** *Delete pin* removes a keyframe.
+
+State lives in the node's `track_ui` STRING (hidden behind the editor), so it
+saves inside the workflow JSON and restores on reload. You can still hand-author
+it if you prefer — corner order is TL, TR, BR, BL in plate pixels:
 
 ```json
 {"keyframes": {"143": [[512,288],[768,290],[770,470],[510,468]]}}
 ```
-
-Corner order is TL, TR, BR, BL in plate pixels.
 
 ## Tests
 

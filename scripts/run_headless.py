@@ -18,6 +18,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -41,6 +42,13 @@ def api(path, payload=None, timeout=10):
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
+
+
+def api_raw(path, timeout=10):
+    """Fetch raw bytes + content-type (for the editor's frame route)."""
+    url = f"http://127.0.0.1:{PORT}{path}"
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return r.read(), r.headers.get("Content-Type", "")
 
 
 def build_prompt(video_name: str) -> dict:
@@ -158,7 +166,20 @@ def main():
 
         track_json = sorted(out_dir.glob("platetrack_test*.platetrack.json"))
         assert track_json, "track JSON export missing"
-        print("PASS: headless track -> stabilize -> destabilize -> export")
+
+        # M2 editor route: the tracker (node "3") should have cached scrub
+        # frames; the widget fetches them from /platetrack/frame.
+        body, ctype = api_raw("/platetrack/frame?node=3&i=0")
+        assert ctype == "image/jpeg", f"frame route content-type {ctype!r}"
+        assert body[:2] == b"\xff\xd8", "frame route did not return a JPEG"
+        try:
+            api_raw("/platetrack/frame?node=3&i=99999")
+            sys.exit("frame route should 404 past the end of the shot")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404, f"expected 404, got {e.code}"
+        print(f"editor frame route OK: {len(body)} byte JPEG for frame 0")
+
+        print("PASS: headless track -> stabilize -> destabilize -> export -> scrub route")
     finally:
         proc.terminate()
         try:
