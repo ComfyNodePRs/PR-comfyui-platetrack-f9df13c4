@@ -2,6 +2,7 @@ import re
 
 import numpy as np
 
+from platetrack.export.ae import to_ae_cornerpin
 from platetrack.export.json_io import load_track, save_track
 from platetrack.export.nuke import to_nuke_cornerpin
 from platetrack.tracker import track_planar
@@ -92,3 +93,40 @@ def test_nuke_is_complete_node():
     assert text.startswith("CornerPin2D {")
     assert text.rstrip().endswith("}")
     assert " name PlateTrack_CornerPin" in text
+
+
+# ---- After Effects Keyframe Data --------------------------------------------
+
+AE_BLOCK_ORDER = {"Upper Left #2": 0, "Upper Right #3": 1, "Lower Left #4": 3, "Lower Right #5": 2}
+
+
+def _parse_ae(text):
+    blocks, cur = {}, None
+    for line in text.splitlines():
+        if line.startswith("Effects\t"):
+            cur = line.split("\t")[2]
+            blocks[cur] = []
+        elif cur is not None and re.match(r"\t\d+\t", line):
+            _, f, x, y, _ = line.split("\t")
+            blocks[cur].append((int(f), float(x), float(y)))
+    return blocks
+
+
+def test_ae_cornerpin_roundtrip():
+    track = _gt_track()
+    text = to_ae_cornerpin(track, fps=25.0)
+    assert text.startswith("Adobe After Effects 8.0 Keyframe Data")
+    assert "\tUnits Per Second\t25" in text
+    assert f"\tSource Width\t{track.plate_size[0]}" in text
+    assert f"\tSource Height\t{track.plate_size[1]}" in text
+    assert text.rstrip().endswith("End of Keyframe Data")
+
+    blocks = _parse_ae(text)
+    assert set(blocks) == set(AE_BLOCK_ORDER)
+    for name, ci in AE_BLOCK_ORDER.items():
+        rows = blocks[name]
+        assert [r[0] for r in rows] == list(range(track.frame_count))  # 0-based frames
+        for i, x, y in rows:  # AE is Y-down like us: no flip
+            cx, cy = track.corners_at(i)[ci]
+            assert abs(x - cx) < 1e-3
+            assert abs(y - cy) < 1e-3
