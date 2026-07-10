@@ -86,6 +86,20 @@ def build_prompt(video_name: str) -> dict:
             "class_type": "PlateTrackExport",
             "inputs": {"track_data": ["3", 0], "format": "platetrack_json", "filename_prefix": "platetrack_test"},
         },
+        # M3: deformation-aware grid mask propagation of the tracked ROI mask.
+        "9": {
+            "class_type": "PlateTrackMaskPropagate",
+            "inputs": {
+                "track_data": ["3", 0],
+                "mask": ["3", 2],
+                "mode": "grid",
+                "images": ["2", 0],
+                "downscale": "1",
+                "grid_size": 6,
+            },
+        },
+        "10": {"class_type": "MaskToImage", "inputs": {"mask": ["9", 0]}},
+        "11": {"class_type": "SaveImage", "inputs": {"images": ["10", 0], "filename_prefix": "platetrack_grid_mask"}},
     }
 
 
@@ -166,6 +180,13 @@ def main():
 
         track_json = sorted(out_dir.glob("platetrack_test*.platetrack.json"))
         assert track_json, "track JSON export missing"
+
+        grid_masks = sorted(out_dir.glob("platetrack_grid_mask_*.png"))[-N_FRAMES:]
+        assert len(grid_masks) == N_FRAMES, f"expected {N_FRAMES} grid masks, got {len(grid_masks)}"
+        # The propagated mask must actually contain the region (not all black).
+        gm0 = cv2.imread(str(grid_masks[0]), cv2.IMREAD_GRAYSCALE)
+        assert (gm0 > 128).sum() > 500, "grid mask propagation produced an empty mask"
+        print(f"grid mask propagation OK: {(gm0 > 128).sum()} px in frame 0")
 
         # M2 editor route: the tracker (node "3") should have cached scrub
         # frames; the widget fetches them from /platetrack/frame.

@@ -1,0 +1,51 @@
+{
+  "_comment": "Face-replacement round-trip. Face Track -> Stabilize(crop_roi) -> [your img2img/inpaint on node 4's output] -> Destabilize with the face mask feathered back over the plate. As shipped, node 4 feeds node 5 directly (identity passthrough) so it runs end to end; insert your generative nodes between them and rewire node 5's `images` to their output.",
+  "prompt": {
+    "1": {
+      "class_type": "LoadVideo",
+      "inputs": { "file": "face_clip.mp4" }
+    },
+    "2": {
+      "class_type": "GetVideoComponents",
+      "inputs": { "video": ["1", 0] }
+    },
+    "3": {
+      "class_type": "PlateTrackFace",
+      "inputs": {
+        "images": ["2", 0],
+        "backend": "auto",
+        "reference_frame": 0,
+        "expand": 1.8,
+        "feather": 3.0,
+        "score_threshold": 0.5
+      }
+    },
+    "4": {
+      "class_type": "PlateTrackStabilize",
+      "inputs": {
+        "images": ["2", 0],
+        "track_data": ["3", 0],
+        "mode": "crop_roi",
+        "padding": 48
+      }
+    },
+    "5": {
+      "class_type": "PlateTrackDestabilize",
+      "inputs": {
+        "images": ["4", 0],
+        "track_data": ["4", 1],
+        "feather": 3.0,
+        "original_images": ["2", 0],
+        "mask": ["3", 2]
+      }
+    },
+    "6": {
+      "class_type": "SaveImage",
+      "inputs": { "images": ["5", 0], "filename_prefix": "platetrack_face_replace" }
+    },
+    "7": {
+      "class_type": "SaveImage",
+      "inputs": { "images": ["3", 1], "filename_prefix": "platetrack_face_preview" }
+    }
+  }
+}

@@ -20,7 +20,10 @@ tracker directly into ComfyUI.
 | **Track Stabilize** | Lock the tracked region in place (`crop_roi` gives a tight crop — ideal img2img payload). |
 | **Track Destabilize** | Reapply the original motion to processed frames and composite over the plate. |
 | **Corner Pin Composite** | Warp an insert (image or per-frame batch) onto the tracked plane, supersampled. |
-| **Track to Mask** | Propagate any reference-frame mask along the track. |
+| **Track to Mask** | Propagate any reference-frame mask along the track (planar warp). |
+| **Mask Propagate** | Propagate a reference mask in `planar` (rigid warp) or `grid` (deformation-aware) mode, with per-frame confidence. |
+| **Mask Propagate (Cutie)** | Deep video-object-segmentation propagation via Cutie (optional dependency). |
+| **Face Track** | Detect a face (YuNet, in core OpenCV) and output a similarity `TRACK_DATA` + a per-frame face mask. |
 | **Track to Transform** | Per-frame x/y/rotation/scale lists to drive other nodes. |
 | **Export / Import Track** | Canonical `.platetrack.json` on disk. |
 
@@ -60,6 +63,55 @@ install — do **not** install both `opencv-python` and `opencv-python-headless`
 Verified against synthetic ground truth: <0.5 px corner RMS on clean plates,
 <1 px closure over a 240-frame loop, >40 dB stabilize round-trip PSNR.
 
+## Mask propagation
+
+Three ways to carry a mask through a shot, cheapest first:
+
+- **Track to Mask / Mask Propagate `planar`** — warp the reference mask by the
+  tracked homography. Exact for a rigid plane (a wall, a sign, a screen), one
+  matrix per frame, effectively free.
+- **Mask Propagate `grid`** — for subjects that aren't flat (a face, cloth, a
+  bag). A 6×6 lattice is LK-tracked from the reference frame and blended into a
+  smooth per-cell field, so the mask bends with the surface. Needs the source
+  `images`; where optical flow drops out it falls back to the planar homography,
+  so it never does worse than planar on a rigid plane. Outputs per-frame
+  confidence alongside the masks.
+- **Mask Propagate (Cutie)** — deep video object segmentation for hard cases
+  (occlusion, big appearance change). Optional dependency; see below.
+
+## Face replacement
+
+**Face Track** detects a face with OpenCV's YuNet — bundled in core OpenCV, so
+nothing extra to install — and fits a *similarity* track (translation, rotation,
+uniform scale) from the stable landmarks (eyes + nose), plus a per-frame face
+mask. It drops straight into the stabilized round-trip:
+
+```
+Load Video ─> Face Track ─┬─> Track Stabilize (crop_roi) ─> [face gen / img2img] ─┐
+                          ├──────────────────────────────> Track Destabilize <────┘
+                          └── face_mask ────────────────────────────────────────> (feather)
+```
+
+The model auto-downloads to `models/platetrack/` on first run. See
+`workflows/face_replace.json`. Frames where detection momentarily drops out hold
+the nearest solved transform. An optional mediapipe backend is used if it's
+installed and selected (`backend = mediapipe`); YuNet is the default.
+
+## Optional dependencies
+
+The core pack needs only OpenCV. Two nodes light up with extras:
+
+```bash
+pip install -r requirements-optional.txt   # mediapipe (face) 
+# Cutie is installed from source:
+pip install git+https://github.com/hkchengrex/Cutie.git
+```
+
+- **Cutie** (deep VOS) powers *Mask Propagate (Cutie)*. Pure PyTorch, runs on
+  CPU (~1–3 s/frame at 480p); weights auto-download on first use.
+- **mediapipe** is an alternate *Face Track* backend. Its wheels don't yet cover
+  Python 3.14, which is why YuNet is the default.
+
 ## Correcting a track — the editor widget
 
 Planar Track carries an editor right on the node. After you Queue once:
@@ -87,6 +139,11 @@ it if you prefer — corner order is TL, TR, BR, BL in plate pixels:
 The tracking core is pure numpy+OpenCV (no ComfyUI/torch imports):
 
 ```bash
-pytest tests/            # ground-truth accuracy, drift, round-trip, masks, export
+pytest tests/            # accuracy, drift, round-trip, mask (planar+grid), face, export
 python scripts/run_headless.py   # end-to-end against a headless ComfyUI --cpu
 ```
+
+The face maths (similarity fit, gap-fill, hull masks) is tested against
+synthetic landmark motion; a network-guarded test also downloads YuNet and
+runs the detector. The headless run exercises grid mask propagation inside a
+real ComfyUI graph.
