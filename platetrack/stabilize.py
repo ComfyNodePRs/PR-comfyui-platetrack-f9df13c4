@@ -50,8 +50,9 @@ def destabilize(processed, track: TrackData, originals=None, mask=None, feather:
 
     processed: frames in stabilized space (canvas size from track.stab).
     originals: optional plate-size frames to composite over.
-    mask: optional (H,W) float 0-1 blend mask in *stabilized* space; defaults
-          to the warp coverage. Feather blurs the mask edge (px, sigma).
+    mask: optional (H,W) or per-frame (B,H,W) float 0-1 blend mask in
+          *stabilized* space; defaults to the warp coverage. Feather blurs
+          the mask edge (px, sigma).
     Returns list of plate-size frames.
     """
     if track.stab is None:
@@ -71,7 +72,7 @@ def destabilize(processed, track: TrackData, originals=None, mask=None, feather:
             continue
 
         if mask is not None:
-            m = mask.astype(np.float32)
+            m = (mask[i] if mask.ndim == 3 else mask).astype(np.float32)
         else:
             m = np.ones((ch, cw), dtype=np.float32)
         m_plate = cv2.warpPerspective(m, M, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)

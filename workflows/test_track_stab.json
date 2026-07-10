@@ -1,0 +1,101 @@
+{
+  "prompt": {
+    "1": {
+      "class_type": "LoadVideo",
+      "inputs": {
+        "file": "platetrack_test.avi"
+      }
+    },
+    "2": {
+      "class_type": "GetVideoComponents",
+      "inputs": {
+        "video": [
+          "1",
+          0
+        ]
+      }
+    },
+    "3": {
+      "class_type": "PlateTrackPlanar",
+      "inputs": {
+        "images": [
+          "2",
+          0
+        ],
+        "roi_x": 192,
+        "roi_y": 100,
+        "roi_width": 256,
+        "roi_height": 158,
+        "reference_frame": 0,
+        "motion_model": "homography",
+        "downscale": "1",
+        "ecc_refine": true,
+        "track_ui": "{}"
+      }
+    },
+    "4": {
+      "class_type": "PlateTrackStabilize",
+      "inputs": {
+        "images": [
+          "2",
+          0
+        ],
+        "track_data": [
+          "3",
+          0
+        ],
+        "mode": "crop_roi",
+        "padding": 16
+      }
+    },
+    "5": {
+      "class_type": "PlateTrackDestabilize",
+      "inputs": {
+        "images": [
+          "4",
+          0
+        ],
+        "track_data": [
+          "4",
+          1
+        ],
+        "feather": 2.0,
+        "original_images": [
+          "2",
+          0
+        ]
+      }
+    },
+    "6": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "5",
+          0
+        ],
+        "filename_prefix": "platetrack_destab"
+      }
+    },
+    "7": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "3",
+          1
+        ],
+        "filename_prefix": "platetrack_preview"
+      }
+    },
+    "8": {
+      "class_type": "PlateTrackExport",
+      "inputs": {
+        "track_data": [
+          "3",
+          0
+        ],
+        "format": "platetrack_json",
+        "filename_prefix": "platetrack_test"
+      }
+    }
+  }
+}

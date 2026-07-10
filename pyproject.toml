@@ -1,0 +1,14 @@
+[project]
+name = "comfyui-platetrack"
+version = "0.1.0"
+description = "VFX-grade 2D tracking for ComfyUI: planar tracking, stabilize/destabilize round-trips, corner-pin compositing, mask propagation, track export"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["opencv-python-headless>=4.10,<6"]
+
+[project.urls]
+Repository = "https://github.com/edgarciavfx/comfyui-platetrack"
+
+[tool.comfy]
+PublisherId = "edgarciavfx"
+DisplayName = "PlateTrack"
