@@ -6,11 +6,27 @@ Everything converts per frame — never a second full-batch float copy; a
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 import torch
 
 TRACK_MAX_WIDTH = 960
+
+
+def platetrack_models_dir(subdir: str = "") -> Path:
+    """Resolve a writable models directory (ComfyUI's ``models/platetrack`` when
+    available, else a package-local fallback). Optional ``subdir`` is appended."""
+    try:
+        import folder_paths  # ComfyUI
+
+        base = Path(folder_paths.models_dir) / "platetrack"
+    except Exception:
+        base = Path(__file__).resolve().parent.parent / "models" / "platetrack"
+    d = base / subdir if subdir else base
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def pick_downscale(width: int, downscale: str) -> int:
@@ -35,6 +51,17 @@ def tensor_to_gray_frames(images: torch.Tensor, d: int) -> list[np.ndarray]:
 def tensor_frame_np(images: torch.Tensor, i: int) -> np.ndarray:
     """Single frame as (H,W,C) float32 numpy, full precision (no 8-bit quantize)."""
     return np.ascontiguousarray(images[i].cpu().numpy(), dtype=np.float32)
+
+
+def tensor_to_rgb_frames(images: torch.Tensor) -> list[np.ndarray]:
+    """IMAGE batch -> list of (H,W,3) uint8 RGB, per frame (for mediapipe/Cutie)."""
+    b = images.shape[0]
+    return [(images[i].cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8) for i in range(b)]
+
+
+def tensor_to_bgr_frames(images: torch.Tensor) -> list[np.ndarray]:
+    """IMAGE batch -> list of (H,W,3) uint8 BGR, per frame (for cv2 detectors)."""
+    return [cv2.cvtColor(f, cv2.COLOR_RGB2BGR) for f in tensor_to_rgb_frames(images)]
 
 
 def frames_to_tensor(frames: list[np.ndarray]) -> torch.Tensor:

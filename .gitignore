@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Auto-downloaded model weights (YuNet, Cutie) - the package-local fallback dir
+# used when ComfyUI's models/ isn't available.
+models/

@@ -30,6 +30,8 @@ if __package__:
         PlateTrackToTransform,
     )
     from .nodes.nodes_export import PlateTrackExport, PlateTrackImport
+    from .nodes.nodes_face import PlateTrackFace
+    from .nodes.nodes_mask import PlateTrackMaskPropagate, PlateTrackMaskPropagateCutie
     from .nodes.nodes_track import PlateTrackPlanar, PlateTrackPoints
 
     # Register the editor's scrub route on ComfyUI's aiohttp app. Guarded so a
@@ -49,6 +51,9 @@ if __package__:
             "PlateTrackCornerPin": PlateTrackCornerPin,
             "PlateTrackToMask": PlateTrackToMask,
             "PlateTrackToTransform": PlateTrackToTransform,
+            "PlateTrackMaskPropagate": PlateTrackMaskPropagate,
+            "PlateTrackMaskPropagateCutie": PlateTrackMaskPropagateCutie,
+            "PlateTrackFace": PlateTrackFace,
             "PlateTrackExport": PlateTrackExport,
             "PlateTrackImport": PlateTrackImport,
         }
@@ -62,6 +67,9 @@ if __package__:
             "PlateTrackCornerPin": "Corner Pin Composite",
             "PlateTrackToMask": "Track to Mask",
             "PlateTrackToTransform": "Track to Transform",
+            "PlateTrackMaskPropagate": "Mask Propagate",
+            "PlateTrackMaskPropagateCutie": "Mask Propagate (Cutie)",
+            "PlateTrackFace": "Face Track",
             "PlateTrackExport": "Export Track",
             "PlateTrackImport": "Import Track",
         }
